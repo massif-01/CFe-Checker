@@ -7,7 +7,7 @@ RM-01 CFe-Checker 检查工具
 import os
 import sys
 import subprocess
-from typing import Optional, List
+from typing import Optional, List, Dict, Tuple
 
 
 def get_mount_point(device: str) -> Optional[str]:
@@ -33,20 +33,30 @@ def get_mount_point(device: str) -> Optional[str]:
     return None
 
 
-def find_target_cfeb_card() -> Optional[str]:
-    """找到目标CFe-B卡设备路径（/dev/sda）"""
-    # 检查 /dev/sda 是否存在
-    if os.path.exists('/dev/sda'):
-        return '/dev/sda'
+def find_models_partition() -> Optional[str]:
+    """在 /dev 下扫描标签为 rm01models 的分区"""
+    target_labels = {'rm01models'}
     
-    # 如果不存在，尝试扫描其他设备
-    for i in range(ord('a'), ord('z') + 1):
-        disk_name = f'/dev/sd{chr(i)}'
-        if os.path.exists(disk_name):
-            # 检查是否有三个分区
-            partitions = [f'{disk_name}1', f'{disk_name}2', f'{disk_name}3']
-            if all(os.path.exists(p) for p in partitions):
-                return disk_name
+    try:
+        result = subprocess.run(
+            ['lsblk', '-nrpo', 'NAME,TYPE,LABEL'],
+            capture_output=True,
+            text=True
+        )
+        
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                if not line.strip():
+                    continue
+                parts = line.split(None, 2)
+                if len(parts) < 2:
+                    continue
+                name, dev_type = parts[0], parts[1]
+                label = parts[2].strip() if len(parts) == 3 else ''
+                if dev_type == 'part' and label in target_labels:
+                    return name
+    except Exception as e:
+        print(f"警告: 使用 lsblk 扫描设备失败: {e}")
     
     return None
 
@@ -88,19 +98,18 @@ def main():
     print("\n按回车键开始检查...")
     input()
     
-    # 查找目标CFe-B卡
-    target_device = find_target_cfeb_card()
-    if not target_device:
-        print("\n错误: 未找到目标CFe-B卡")
-        print("请确保CFe-B卡已正确插入")
+    # 查找 rm01models 分区
+    models_device = find_models_partition()
+    if not models_device:
+        print("\n错误: 未找到 rm01models 分区")
+        print("请确保存储卡已正确插入并包含 rm01models 分区标签")
         print("\n按回车键退出...")
         input()
         return
     
-    print(f"\n找到目标CFe-B卡: {target_device}")
+    print(f"\n找到 rm01models 分区: {models_device}")
     
     # 获取models分区挂载点
-    models_device = f'{target_device}2'
     models_mount = get_mount_point(models_device)
     
     if not models_mount:
